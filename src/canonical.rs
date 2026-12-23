@@ -37,8 +37,9 @@ pub enum Value {
 /// in ascending numeric order, then the other keys in insertion order.
 /// [`Object::keys`] still returns insertion order.
 ///
-/// Order is not a stylistic choice here. The ledger does not canonicalise
-/// key order, so a signer has to reproduce the order the caller wrote.
+/// Order is not a stylistic choice here. The ledger re-stringifies the
+/// signed object; JavaScript order applies: integer-like keys first
+/// ascending, then insertion order.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Object {
     keys: Vec<String>,

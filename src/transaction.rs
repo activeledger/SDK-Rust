@@ -15,6 +15,9 @@ pub enum TransactionError {
     MissingContract,
     #[error("at least one input with a signing key is required")]
     MissingInput,
+    /// The node refuses `$tx.$leader` together with `$territoriality`.
+    #[error("$tx.$leader cannot be combined with $territoriality: the node refuses the pair")]
+    LeaderWithTerritoriality,
     #[error(transparent)]
     Canonical(#[from] CanonicalError),
     #[error(transparent)]
@@ -234,8 +237,9 @@ impl<'a> TransactionBuilder<'a> {
     }
 
     /// Sets `$territoriality` on the envelope: the node that writes first.
-    /// It is outside `$tx`, so it is not signed. A node refuses a
-    /// transaction that has both this and `$tx.$leader`.
+    /// It is outside `$tx`, so it is not signed. The node refuses a
+    /// transaction that has both this and `$tx.$leader`, so
+    /// [`TransactionBuilder::build`] returns an error for the pair.
     pub fn territoriality(mut self, node: impl Into<String>) -> Self {
         self.territoriality = Some(node.into());
         self
@@ -247,6 +251,15 @@ impl<'a> TransactionBuilder<'a> {
         let contract = self.contract.ok_or(TransactionError::MissingContract)?;
         if self.signers.is_empty() {
             return Err(TransactionError::MissingInput);
+        }
+        // The node tests truthiness, so an empty node id is not "set".
+        if self.leader
+            && self
+                .territoriality
+                .as_deref()
+                .is_some_and(|t| !t.is_empty())
+        {
+            return Err(TransactionError::LeaderWithTerritoriality);
         }
 
         let mut body = Object::new();

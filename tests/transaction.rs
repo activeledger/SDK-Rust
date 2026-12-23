@@ -312,3 +312,25 @@ fn territoriality_is_on_the_envelope_and_not_signed() {
     let signed = String::from_utf8(tx.signed_bytes().unwrap()).unwrap();
     assert!(!signed.contains("territoriality"));
 }
+
+#[test]
+fn leader_with_territoriality_is_refused_at_build() {
+    let key = key();
+    let base = || {
+        Transaction::builder()
+            .namespace("ns")
+            .contract("c")
+            .input("sid", &key)
+    };
+    assert!(matches!(
+        base().leader(true).territoriality("node-1").build(),
+        Err(TransactionError::LeaderWithTerritoriality)
+    ));
+    // The node tests truthiness, so an empty node id is not "set".
+    assert!(base().leader(true).territoriality("").build().is_ok());
+    assert!(base()
+        .leader(false)
+        .territoriality("node-1")
+        .build()
+        .is_ok());
+}

@@ -274,8 +274,9 @@ insertion order.
 sending the same signed transaction again is refused with `Transaction Exists`
 rather than run twice. Set it on anything you might retry. `leader(true)` sets
 `$tx.$leader` to ask for leader mode, and `territoriality(node_id)` sets
-`$territoriality` on the envelope (not signed; a node refuses it together with
-`$leader`).
+`$territoriality` on the envelope (not signed; the node refuses it together
+with `$leader`, so `build` returns an error for the pair). These three are in
+the next release, not in 2.5.0.
 
 ```rust,no_run
 # use activeledger::{KeyPair, Transaction};
