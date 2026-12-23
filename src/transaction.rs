@@ -1,5 +1,7 @@
 //! Building and signing transactions.
 
+use std::time::{SystemTime, UNIX_EPOCH};
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 
 use crate::canonical::{self, CanonicalError, Object, Value};
@@ -29,6 +31,7 @@ pub struct Transaction {
     body: Object,
     sigs: Vec<(String, String)>,
     self_sign: bool,
+    territoriality: Option<String>,
 }
 
 impl Transaction {
@@ -46,11 +49,20 @@ impl Transaction {
         self.self_sign
     }
 
+    /// `$territoriality`, the node that writes first, if one was set. It is
+    /// on the envelope, outside `$tx`, so it is not signed.
+    pub fn territoriality(&self) -> Option<&str> {
+        self.territoriality.as_deref()
+    }
+
     /// The full envelope, as submitted.
     pub fn envelope(&self) -> Object {
         let mut envelope = Object::new().set("$tx", self.body.clone());
         if self.self_sign {
             envelope = envelope.set("$selfsign", true);
+        }
+        if let Some(node) = &self.territoriality {
+            envelope = envelope.set("$territoriality", node.clone());
         }
         let mut sigs = Object::new();
         for (label, signature) in &self.sigs {
@@ -99,6 +111,7 @@ impl Transaction {
             body,
             sigs: vec![(label.to_owned(), signature)],
             self_sign: true,
+            territoriality: None,
         })
     }
 
@@ -109,9 +122,9 @@ impl Transaction {
 
 /// Builds an ordinary transaction.
 ///
-/// Insertion order is preserved throughout, because the ledger does not
-/// canonicalise key order and the signature covers the order actually
-/// written.
+/// The signature covers `JSON.stringify($tx)`, so keys are written in
+/// JavaScript's order: array-index keys first, then insertion order. See
+/// [`crate::canonical`].
 #[derive(Default)]
 pub struct TransactionBuilder<'a> {
     namespace: Option<String>,
@@ -121,6 +134,9 @@ pub struct TransactionBuilder<'a> {
     outputs: Object,
     readonly: Object,
     signers: Vec<(String, &'a dyn Signer)>,
+    expire: Option<String>,
+    leader: bool,
+    territoriality: Option<String>,
 }
 
 impl std::fmt::Debug for TransactionBuilder<'_> {
@@ -134,6 +150,9 @@ impl std::fmt::Debug for TransactionBuilder<'_> {
             .field("inputs", &self.inputs.keys())
             .field("outputs", &self.outputs.keys())
             .field("readonly", &self.readonly.keys())
+            .field("expire", &self.expire)
+            .field("leader", &self.leader)
+            .field("territoriality", &self.territoriality)
             .finish()
     }
 }
@@ -188,12 +207,37 @@ impl<'a> TransactionBuilder<'a> {
 
     /// Adds a stream to `$r`, the read-only set.
     ///
-    /// This is how state is read from Activeledger. There is no separate
-    /// read API: a node's storage service listens only on its own host, so
-    /// reading is a transaction like anything else. The contract receives
-    /// the named streams and hands values back with `returnToRemote`.
+    /// The contract receives the named streams and can hand values back
+    /// with `returnToRemote`. To read a stream without a transaction, a node
+    /// also serves `POST /a/stream` (documents by id) and `GET /a/status`.
     pub fn readonly(mut self, label: impl Into<String>, stream_id: impl Into<String>) -> Self {
         self.readonly.insert(label.into(), stream_id.into());
+        self
+    }
+
+    /// Sets `$tx.$expire`: nodes refuse the transaction after `when`.
+    ///
+    /// Set it on anything you might retry. With `$expire` set, sending the
+    /// same signed transaction again is refused with `Transaction Exists`
+    /// instead of running it twice. Written as an ISO 8601 UTC string with
+    /// milliseconds, as JavaScript's `toISOString` writes it.
+    pub fn expire(mut self, when: SystemTime) -> Self {
+        self.expire = Some(iso_utc_millis(when));
+        self
+    }
+
+    /// Sets `$tx.$leader` to ask for leader mode. It is part of what is
+    /// signed.
+    pub fn leader(mut self, value: bool) -> Self {
+        self.leader = value;
+        self
+    }
+
+    /// Sets `$territoriality` on the envelope: the node that writes first.
+    /// It is outside `$tx`, so it is not signed. A node refuses a
+    /// transaction that has both this and `$tx.$leader`.
+    pub fn territoriality(mut self, node: impl Into<String>) -> Self {
+        self.territoriality = Some(node.into());
         self
     }
 
@@ -218,6 +262,12 @@ impl<'a> TransactionBuilder<'a> {
         if !self.readonly.is_empty() {
             body.insert("$r", self.readonly);
         }
+        if let Some(expire) = self.expire {
+            body.insert("$expire", expire);
+        }
+        if self.leader {
+            body.insert("$leader", true);
+        }
 
         let message = canonical::to_bytes(&Value::Object(body.clone()))?;
         let mut sigs = Vec::with_capacity(self.signers.len());
@@ -229,6 +279,37 @@ impl<'a> TransactionBuilder<'a> {
             body,
             sigs,
             self_sign: false,
+            territoriality: self.territoriality,
         })
     }
+}
+
+/// `when` as `YYYY-MM-DDTHH:MM:SS.mmmZ`, the format of JavaScript's
+/// `Date.prototype.toISOString` for years 0 to 9999.
+fn iso_utc_millis(when: SystemTime) -> String {
+    let millis: i64 = match when.duration_since(UNIX_EPOCH) {
+        Ok(d) => d.as_millis() as i64,
+        Err(e) => -(e.duration().as_millis() as i64),
+    };
+    let days = millis.div_euclid(86_400_000);
+    let ms_of_day = millis.rem_euclid(86_400_000);
+
+    // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+        ms_of_day / 3_600_000,
+        ms_of_day / 60_000 % 60,
+        ms_of_day / 1000 % 60,
+        ms_of_day % 1000
+    )
 }
