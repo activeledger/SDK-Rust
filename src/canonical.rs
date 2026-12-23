@@ -2,7 +2,9 @@
 //!
 //! Signatures cover the bytes of `JSON.stringify($tx)` encoded as UTF-8 --
 //! no hash prefix, no length prefix, no domain separator and **no key
-//! sorting**. A signature over bytes that differ by a single escape is
+//! sorting** beyond JavaScript's own: keys that are array indices (`"0"` to
+//! `"4294967294"`) come first in ascending numeric order, then the rest in
+//! insertion order. A signature over bytes that differ by a single escape is
 //! invalid, and the ledger reports that as 1220 "Signature Incorrect",
 //! which says nothing at all about serialisation.
 //!
@@ -30,6 +32,10 @@ pub enum Value {
 }
 
 /// A JSON object that preserves insertion order.
+///
+/// It is written the way JavaScript writes an object: array-index keys first
+/// in ascending numeric order, then the other keys in insertion order.
+/// [`Object::keys`] still returns insertion order.
 ///
 /// Order is not a stylistic choice here. The ledger does not canonicalise
 /// key order, so a signer has to reproduce the order the caller wrote.
@@ -80,8 +86,43 @@ impl Object {
         self.keys.is_empty()
     }
 
+    /// Entries in the order `JSON.stringify` writes them: keys that are
+    /// array indices first, in ascending numeric order, then every other key
+    /// in insertion order (ECMA-262 OrdinaryOwnPropertyKeys). The ledger
+    /// re-stringifies the `$tx` it parsed, so `{"b":1,"2":2}` has to be
+    /// signed as `{"2":2,"b":1}` or it is refused as 1220.
     fn entries(&self) -> impl Iterator<Item = (&String, &Value)> {
-        self.keys.iter().map(move |k| (k, &self.values[k]))
+        let mut indices: Vec<(u32, &String)> = self
+            .keys
+            .iter()
+            .filter_map(|k| array_index(k).map(|n| (n, k)))
+            .collect();
+        indices.sort_unstable_by_key(|(n, _)| *n);
+        let others = self.keys.iter().filter(|k| array_index(k).is_none());
+        indices
+            .into_iter()
+            .map(|(_, k)| k)
+            .chain(others)
+            .map(move |k| (k, &self.values[k]))
+    }
+}
+
+/// The value of a key JavaScript treats as an array index: canonical decimal
+/// digits (no sign, no leading zero) of at most 2^32 - 2.
+fn array_index(key: &str) -> Option<u32> {
+    let bytes = key.as_bytes();
+    if bytes.is_empty()
+        || bytes.len() > 10
+        || (bytes.len() > 1 && bytes[0] == b'0')
+        || !bytes.iter().all(u8::is_ascii_digit)
+    {
+        return None;
+    }
+    let n: u64 = key.parse().ok()?;
+    if n <= 4_294_967_294 {
+        Some(n as u32)
+    } else {
+        None
     }
 }
 
