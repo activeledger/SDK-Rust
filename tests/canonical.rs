@@ -57,9 +57,10 @@ fn whole_floats_print_as_integers() {
     );
 }
 
-/// The ledger does not canonicalise key order, so the signer reproduces
-/// whatever order the caller built. These keys are not alphabetical, and a
-/// `BTreeMap` would silently sort them.
+/// The ledger re-stringifies the signed object; JavaScript order applies:
+/// integer-like keys first ascending, then insertion order. These keys are
+/// not integer-like, so insertion order is kept, and a `BTreeMap` would
+/// silently sort them.
 #[test]
 fn key_order_is_insertion_order_not_sorted() {
     assert_eq!(

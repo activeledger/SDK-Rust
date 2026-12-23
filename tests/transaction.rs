@@ -233,3 +233,104 @@ fn envelope_is_rebuilt_identically_each_time() {
     let tx = Transaction::onboard(&key(), "identity").unwrap();
     assert_eq!(tx.to_json().unwrap(), tx.to_json().unwrap());
 }
+
+#[test]
+fn expire_is_written_like_to_iso_string_and_signed() {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    let key = key();
+    // 2027-01-02T01:04:05.678Z
+    let when = UNIX_EPOCH + Duration::from_millis(1_798_851_845_678);
+    let tx = Transaction::builder()
+        .namespace("ns")
+        .contract("c")
+        .input("sid", &key)
+        .expire(when)
+        .build()
+        .unwrap();
+
+    assert_eq!(
+        Some("2027-01-02T01:04:05.678Z"),
+        json(&tx)["$tx"]["$expire"].as_str()
+    );
+    let signature = STANDARD.decode(&tx.sigs()[0].1).unwrap();
+    let signed = tx.signed_bytes().unwrap();
+    assert!(String::from_utf8_lossy(&signed).contains(r#""$expire":"2027-01-02T01:04:05.678Z""#));
+    assert!(key.verify(&signed, &signature));
+
+    let leap = Transaction::builder()
+        .namespace("ns")
+        .contract("c")
+        .input("sid", &key)
+        .expire(UNIX_EPOCH + Duration::from_millis(951_782_400_000))
+        .build()
+        .unwrap();
+    assert_eq!(
+        Some("2000-02-29T00:00:00.000Z"),
+        json(&leap)["$tx"]["$expire"].as_str()
+    );
+}
+
+#[test]
+fn leader_is_signed_and_absent_unless_set() {
+    let key = key();
+    let plain = Transaction::builder()
+        .namespace("ns")
+        .contract("c")
+        .input("sid", &key)
+        .build()
+        .unwrap();
+    assert!(json(&plain)["$tx"]["$leader"].is_null());
+
+    let tx = Transaction::builder()
+        .namespace("ns")
+        .contract("c")
+        .input("sid", &key)
+        .leader(true)
+        .build()
+        .unwrap();
+    assert_eq!(Some(true), json(&tx)["$tx"]["$leader"].as_bool());
+    let signed = String::from_utf8(tx.signed_bytes().unwrap()).unwrap();
+    assert!(signed.contains(r#""$leader":true"#));
+}
+
+#[test]
+fn territoriality_is_on_the_envelope_and_not_signed() {
+    let key = key();
+    let tx = Transaction::builder()
+        .namespace("ns")
+        .contract("c")
+        .input("sid", &key)
+        .territoriality("node-1")
+        .build()
+        .unwrap();
+
+    let doc = json(&tx);
+    assert_eq!(Some("node-1"), doc["$territoriality"].as_str());
+    assert_eq!(Some("node-1"), tx.territoriality());
+    assert!(doc["$tx"]["$territoriality"].is_null());
+    let signed = String::from_utf8(tx.signed_bytes().unwrap()).unwrap();
+    assert!(!signed.contains("territoriality"));
+}
+
+#[test]
+fn leader_with_territoriality_is_refused_at_build() {
+    let key = key();
+    let base = || {
+        Transaction::builder()
+            .namespace("ns")
+            .contract("c")
+            .input("sid", &key)
+    };
+    assert!(matches!(
+        base().leader(true).territoriality("node-1").build(),
+        Err(TransactionError::LeaderWithTerritoriality)
+    ));
+    // The node tests truthiness, so an empty node id is not "set".
+    assert!(base().leader(true).territoriality("").build().is_ok());
+    assert!(base()
+        .leader(false)
+        .territoriality("node-1")
+        .build()
+        .is_ok());
+}

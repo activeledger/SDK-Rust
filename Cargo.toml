@@ -19,7 +19,7 @@ license = "MIT"
 # FIPS 204 ML-DSA. Pure Rust, no C toolchain, and verified against the
 # ledger's published vectors: it decodes the exact 1952/4032 encodings the
 # ledger stores, with no wrapping or re-encoding step.
-fips204 = "0.4"
+fips204 = "0.5.2"
 base64 = "0.22"
 hex = "0.4"
 
