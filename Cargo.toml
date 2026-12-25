@@ -43,6 +43,9 @@ async-stream = "0.3"
 # rustls rather than native-tls: the previous release vendored and compiled
 # OpenSSL, which made this crate need a C toolchain to build at all.
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
+# Not used directly: these raise the minimum versions reqwest brings in.
+rustls-webpki = { version = "0.103.17", default-features = false }
+webpki-roots = "1.0.12"
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }

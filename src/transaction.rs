@@ -18,6 +18,13 @@ pub enum TransactionError {
     /// The node refuses `$tx.$leader` together with `$territoriality`.
     #[error("$tx.$leader cannot be combined with $territoriality: the node refuses the pair")]
     LeaderWithTerritoriality,
+    /// A `$stream` in an input or output names a stream id.
+    #[error("$stream in {section}[{label:?}] must be a string")]
+    StreamNotString {
+        /// `$i` or `$o`.
+        section: &'static str,
+        label: String,
+    },
     #[error(transparent)]
     Canonical(#[from] CanonicalError),
     #[error(transparent)]
@@ -248,9 +255,25 @@ impl<'a> TransactionBuilder<'a> {
     /// Signs and returns the transaction.
     pub fn build(self) -> Result<Transaction, TransactionError> {
         let namespace = self.namespace.ok_or(TransactionError::MissingNamespace)?;
-        let contract = self.contract.ok_or(TransactionError::MissingContract)?;
+        let contract = self
+            .contract
+            .filter(|contract| !contract.is_empty())
+            .ok_or(TransactionError::MissingContract)?;
         if self.signers.is_empty() {
             return Err(TransactionError::MissingInput);
+        }
+        for (section, streams) in [("$i", &self.inputs), ("$o", &self.outputs)] {
+            for label in streams.keys() {
+                let Some(Value::Object(payload)) = streams.get(label) else {
+                    continue;
+                };
+                if !matches!(payload.get("$stream"), None | Some(Value::String(_))) {
+                    return Err(TransactionError::StreamNotString {
+                        section,
+                        label: label.clone(),
+                    });
+                }
+            }
         }
         // The node tests truthiness, so an empty node id is not "set".
         if self.leader

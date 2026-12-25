@@ -3,11 +3,19 @@
 // The deprecated event types are still used here until they are removed.
 #![allow(deprecated)]
 
+use std::time::Duration;
+
 use futures_util::stream::{Stream, StreamExt};
 
 use crate::events::{Event, EventParser};
 use crate::keys::Signer;
 use crate::transaction::{Transaction, TransactionError};
+
+/// How long a submission may take, unless [`Client::with_http`] says otherwise.
+const SUBMIT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The largest reply body read, in bytes.
+const MAX_REPLY_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ClientError {
@@ -19,6 +27,9 @@ pub enum ClientError {
 
     #[error(transparent)]
     Canonical(#[from] crate::canonical::CanonicalError),
+
+    #[error("the reply is larger than {MAX_REPLY_BYTES} bytes")]
+    ReplyTooLarge,
 
     #[error("onboard failed: {0}")]
     OnboardFailed(String),
@@ -162,14 +173,24 @@ pub struct Client {
     base_url: String,
     core_url: Option<String>,
     http: reqwest::Client,
+    /// Event streams are long-lived, so they have no overall timeout.
+    stream_http: reqwest::Client,
 }
 
 impl Client {
+    /// A client whose submissions time out after 30 seconds and do not follow
+    /// redirects: a 3xx reply is reported by [`Response::errors`].
     pub fn new(base_url: impl Into<String>) -> Self {
         Self {
             base_url: base_url.into().trim_end_matches('/').to_owned(),
             core_url: None,
-            http: reqwest::Client::new(),
+            http: reqwest::Client::builder()
+                .timeout(SUBMIT_TIMEOUT)
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                // As reqwest::Client::new does.
+                .expect("the TLS backend initialises"),
+            stream_http: reqwest::Client::new(),
         }
     }
 
@@ -193,7 +214,11 @@ impl Client {
 
     /// Supplies a pre-configured HTTP client, for proxies, timeouts or
     /// client certificates.
+    ///
+    /// Its own settings apply in place of the defaults, so set a `timeout`
+    /// and `redirect(reqwest::redirect::Policy::none())` on it.
     pub fn with_http(mut self, http: reqwest::Client) -> Self {
+        self.stream_http = http.clone();
         self.http = http;
         self
     }
@@ -220,7 +245,7 @@ impl Client {
     /// tampered body cannot be expressed through [`Client::submit`], because
     /// the builder would re-sign it into a valid transaction.
     pub async fn submit_raw(&self, body: &str) -> Result<Response, ClientError> {
-        let response = self
+        let mut response = self
             .http
             .post(format!("{}/", self.base_url))
             .header("Content-Type", "application/json")
@@ -228,7 +253,17 @@ impl Client {
             .send()
             .await?;
         let status = response.status().as_u16();
-        Ok(Response::new(response.text().await?, status))
+        let mut reply = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if reply.len() + chunk.len() > MAX_REPLY_BYTES {
+                return Err(ClientError::ReplyTooLarge);
+            }
+            reply.extend_from_slice(&chunk);
+        }
+        Ok(Response::new(
+            String::from_utf8_lossy(&reply).into_owned(),
+            status,
+        ))
     }
 
     /// Onboards a new identity.
@@ -333,7 +368,7 @@ impl Client {
         };
 
         let response = self
-            .http
+            .stream_http
             .get(target)
             .header("Accept", "text/event-stream")
             .header("Cache-Control", "no-cache")

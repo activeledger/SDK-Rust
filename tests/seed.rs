@@ -263,9 +263,9 @@ fn a_word_outside_the_wordlist_is_named() {
     match recovery::to_seed(&phrase, "") {
         Err(KeyError::UnknownWord { position, word }) => {
             assert_eq!(position, 12);
-            assert_eq!(word, "zzzz");
+            assert_eq!(word, "");
         }
-        other => panic!("expected the word to be named, got {other:?}"),
+        other => panic!("expected UnknownWord, got {other:?}"),
     }
 }
 

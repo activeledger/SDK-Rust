@@ -322,3 +322,48 @@ async fn onboard_fails_on_a_reply_without_a_summary_even_with_a_stream_id() {
 
     assert!(matches!(error, ClientError::OnboardFailed(_)), "{error:?}");
 }
+
+#[tokio::test]
+async fn a_submission_does_not_follow_a_redirect() {
+    for status in [301, 302, 303, 307, 308] {
+        let target = TcpListener::bind("127.0.0.1:0").expect("bind");
+        target.set_nonblocking(true).expect("nonblocking");
+        let (url, server) = serve_bytes(format!(
+            "HTTP/1.1 {status} Moved\r\nLocation: http://{}/\r\nConnection: close\r\nContent-Length: 0\r\n\r\n",
+            target.local_addr().expect("addr")
+        ));
+
+        let response = Client::new(url).submit_raw("{}").await.expect("submit");
+        server.join().expect("server");
+
+        assert_eq!(response.status(), status);
+        assert_eq!(response.errors(), [format!("HTTP status {status}")]);
+        assert!(target.accept().is_err(), "{status} was followed");
+    }
+}
+
+#[tokio::test]
+async fn a_reply_may_be_32_mb_and_no_larger() {
+    const LIMIT: usize = 32 * 1024 * 1024;
+    let reply = r#"{"$summary":{"errors":[]}}"#;
+    let padded = |size: usize| format!("{reply}{}", " ".repeat(size - reply.len()));
+
+    let (url, _server) = serve("200 OK", "application/json", &padded(LIMIT));
+    let response = Client::new(url).submit_raw("{}").await.expect("submit");
+    assert!(response.committed());
+
+    let (url, _server) = serve("200 OK", "application/json", &padded(LIMIT + 1));
+    let result = Client::new(url).submit_raw("{}").await;
+    assert!(
+        matches!(result, Err(ClientError::ReplyTooLarge)),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn submissions_time_out_after_30_seconds_by_default_and_event_streams_do_not() {
+    let shown = format!("{:?}", Client::new("http://node"));
+    let (submissions, streams) = shown.split_once("stream_http").expect("both clients");
+    assert!(submissions.contains("30s"), "{shown}");
+    assert!(!streams.contains("30s"), "{shown}");
+}

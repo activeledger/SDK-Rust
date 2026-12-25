@@ -130,8 +130,13 @@ pub enum KeyError {
     #[error("a BIP-39 phrase is 12, 15, 18, 21 or 24 words, got {actual}")]
     WrongWordCount { actual: usize },
 
-    #[error("word {position} (\"{word}\") is not in the BIP-39 English wordlist")]
-    UnknownWord { position: usize, word: String },
+    #[error("word {position} is not in the BIP-39 English wordlist")]
+    UnknownWord {
+        /// Counted from 1.
+        position: usize,
+        /// Always empty; `position` says which word it is.
+        word: String,
+    },
 
     /// An unchecked phrase is a silent failure, not a loud one: it derives a
     /// perfectly valid key for an identity nobody owns.

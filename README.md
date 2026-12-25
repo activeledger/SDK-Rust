@@ -270,6 +270,16 @@ level. `Object::new().set("b", 1).set("2", 2)` is signed as `{"2":2,"b":1}`,
 because that is what the ledger re-stringifies. `Object::keys` still returns
 insertion order.
 
+`build` requires a non-empty contract, and a string for any `$stream` in an
+input or output.
+
+A client made with `Client::new` waits up to 30 seconds for a submission and
+does not follow redirects: a 3xx reply is reported by `Response::errors`, so
+give the node's final URL. For another timeout, pass your own `reqwest::Client`
+to `Client::with_http`; its settings apply in place of these, so set
+`redirect(reqwest::redirect::Policy::none())` on it too. A reply may be up to
+32 MB; a larger one is `ClientError::ReplyTooLarge`.
+
 `expire` sets `$tx.$expire`: nodes refuse the transaction after that time, and
 sending the same signed transaction again is refused with `Transaction Exists`
 rather than run twice. Set it on anything you might retry. `leader(true)` sets
