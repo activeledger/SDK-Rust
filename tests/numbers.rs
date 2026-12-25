@@ -88,7 +88,7 @@ fn large_whole_values_no_longer_saturate_to_i64_max() {
 
 /// Expected text is `JSON.stringify(JSON.parse(value))` from node.
 #[test]
-fn integers_a_double_holds_exactly_are_written_as_javascript_does() {
+fn integers_javascript_keeps_are_written_as_it_does() {
     for (value, expected) in [
         (0_i64, "0"),
         (9_007_199_254_740_991, "9007199254740991"),
@@ -100,6 +100,10 @@ fn integers_a_double_holds_exactly_are_written_as_javascript_does() {
         (1 << 62, "4611686018427388000"),
         (9_223_372_036_854_774_784, "9223372036854775000"),
         (i64::MIN, "-9223372036854776000"),
+        // Not exact as a double, but JavaScript prints the same digits.
+        (1_152_921_504_606_847_000, "1152921504606847000"),
+        (1_234_567_890_123_456_800, "1234567890123456800"),
+        (-1_234_567_890_123_456_800, "-1234567890123456800"),
     ] {
         let doc = Object::new().set("n", value).into();
         assert_eq!(to_string(&doc).unwrap(), format!("{{\"n\":{expected}}}"));
@@ -107,7 +111,7 @@ fn integers_a_double_holds_exactly_are_written_as_javascript_does() {
 }
 
 #[test]
-fn integers_a_double_cannot_hold_are_refused() {
+fn integers_javascript_would_change_are_refused() {
     for value in [
         9_007_199_254_740_993_i64,
         -9_007_199_254_740_993,

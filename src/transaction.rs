@@ -267,7 +267,10 @@ impl<'a> TransactionBuilder<'a> {
                 let Some(Value::Object(payload)) = streams.get(label) else {
                     continue;
                 };
-                if !matches!(payload.get("$stream"), None | Some(Value::String(_))) {
+                if !matches!(
+                    payload.get("$stream"),
+                    None | Some(Value::Null | Value::String(_))
+                ) {
                     return Err(TransactionError::StreamNotString {
                         section,
                         label: label.clone(),

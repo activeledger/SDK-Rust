@@ -23,7 +23,8 @@ pub enum Value {
     Null,
     Bool(bool),
     /// An integer. Refused when serialised unless a JavaScript number, which
-    /// is an f64, holds it exactly; send any other integer as a string.
+    /// is an f64, holds it exactly or prints with the same digits; send any
+    /// other integer as a string.
     Integer(i64),
     Number(f64),
     String(String),
@@ -218,7 +219,8 @@ fn write_value(out: &mut String, value: &Value) -> Result<(), CanonicalError> {
             let number = *i as f64;
             // Through i128 because a cast back to i64 saturates, which would
             // make i64::MAX look exact.
-            if number as i128 != i128::from(*i) {
+            let exact = number as i128 == i128::from(*i);
+            if !exact && js_number(number) != i.to_string() {
                 return Err(CanonicalError::InexactInteger(*i));
             }
             write_number(out, number)?;

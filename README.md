@@ -270,8 +270,8 @@ level. `Object::new().set("b", 1).set("2", 2)` is signed as `{"2":2,"b":1}`,
 because that is what the ledger re-stringifies. `Object::keys` still returns
 insertion order.
 
-`build` requires a non-empty contract, and a string for any `$stream` in an
-input or output.
+`build` requires a non-empty contract, and a string (or null) for any
+`$stream` in an input or output.
 
 A client made with `Client::new` waits up to 30 seconds for a submission and
 does not follow redirects: a 3xx reply is reported by `Response::errors`, so
@@ -280,8 +280,13 @@ to `Client::with_http`; its settings apply in place of these, so set
 `redirect(reqwest::redirect::Policy::none())` on it too. A reply may be up to
 32 MB; a larger one is `ClientError::ReplyTooLarge`.
 
-Integers must be exactly representable as a JavaScript number, which every
-integer up to 2^53 is. Any other `Value::Integer` is
+A timeout does not mean the transaction failed: the node may still commit it.
+Set `expire` on anything you might retry, before the first submission, and send
+the same signed transaction again.
+
+Integers must keep their value as a JavaScript number, which every integer up to
+2^53 does. A larger one is accepted if a double holds it exactly or JavaScript
+prints the same digits (`1234567890123456800`). Any other `Value::Integer` is
 `CanonicalError::InexactInteger` before signing; send it as a string.
 
 `expire` sets `$tx.$expire`: nodes refuse the transaction after that time, and

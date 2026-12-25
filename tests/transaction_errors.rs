@@ -201,7 +201,7 @@ fn a_stream_that_is_not_a_string_is_refused() {
     let builder = || Transaction::builder().namespace("n").contract("c");
     let payload = |stream: Value| Object::new().set("$stream", stream);
 
-    for stream in [Value::Null, Value::Integer(7), Object::new().into()] {
+    for stream in [Value::Integer(7), Object::new().into()] {
         let error = builder()
             .input_with("a", &Fixed, payload(stream.clone()))
             .build()
@@ -216,9 +216,11 @@ fn a_stream_that_is_not_a_string_is_refused() {
         assert_eq!(error.to_string(), "$stream in $o[\"b\"] must be a string");
     }
 
-    builder()
-        .input_with("a", &Fixed, payload("id".into()))
-        .output_with("b", payload("id".into()))
-        .build()
-        .unwrap();
+    for stream in [Value::Null, "id".into()] {
+        builder()
+            .input_with("a", &Fixed, payload(stream.clone()))
+            .output_with("b", payload(stream))
+            .build()
+            .unwrap();
+    }
 }
