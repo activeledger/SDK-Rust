@@ -125,3 +125,23 @@ fn integers_javascript_would_change_are_refused() {
         assert_eq!(to_string(&doc), Err(CanonicalError::InexactInteger(value)));
     }
 }
+
+/// Expected text is `JSON.stringify`'s, from node.
+#[test]
+fn powers_of_two_and_ties_match_javascript() {
+    for (value, expected) in [
+        (f64::from_bits(0x3e70000000000000), "5.960464477539063e-8"), // 2**-24
+        (f64::from_bits(0x3e60000000000000), "2.9802322387695312e-8"), // 2**-25
+        (f64::from_bits(0x60000000000000), "7.120236347223045e-307"), // 2**-1017
+        (f64::from_bits(0x100000000000000), "7.291122019556398e-304"), // 2**-1007
+        (f64::from_bits(0x1), "5e-324"),                              // 2**-1074
+        (f64::from_bits(0x10000000000000), "2.2250738585072014e-308"), // 2**-1022
+        (f64::from_bits(0x7fe0000000000000), "8.98846567431158e+307"), // 2**1023
+        (f64::from_bits(0x3d30000000000000), "5.684341886080802e-14"), // 2**-44
+        (562_949_953_421_312.0 + 0.25, "562949953421312.2"),
+        (1_125_899_906_842_624.0 + 0.25, "1125899906842624.2"),
+    ] {
+        assert_eq!(js_number(value), expected);
+        assert_eq!(js_number(-value), format!("-{expected}"));
+    }
+}

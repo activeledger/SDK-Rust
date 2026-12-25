@@ -296,10 +296,20 @@ pub fn js_number(value: f64) -> String {
         return format!("-{}", js_number(-value));
     }
 
-    // The SHORTEST decimal that round-trips. Rust's LowerExp already gives it,
-    // so this is a single format rather than the increasing-precision search
-    // the SDKs without that guarantee have to run.
-    let text = format!("{value:e}");
+    // The SHORTEST decimal that round-trips, which Rust's LowerExp gives. When
+    // two of that length are equally close LowerExp takes the upper one and
+    // JavaScript the even one, as formatting to a set number of digits does.
+    // At a power of two that second form may not round-trip, so it is checked.
+    let shortest = format!("{value:e}");
+    let places = shortest
+        .split_once('e')
+        .map_or(0, |(mantissa, _)| mantissa.len().saturating_sub(2));
+    let even = format!("{value:.places$e}");
+    let text = if even.parse() == Ok(value) {
+        even
+    } else {
+        shortest
+    };
     let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
     let exp: i32 = exponent.parse().unwrap_or(0);
 
