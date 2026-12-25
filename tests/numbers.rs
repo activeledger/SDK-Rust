@@ -8,7 +8,7 @@
 //! These exist because the `float` case in pq-vectors.json - 1, 0.1, -2.5, 0 -
 //! sits entirely inside the range where every language already agrees.
 
-use activeledger::canonical::{js_number, to_string, Object};
+use activeledger::canonical::{js_number, to_string, CanonicalError, Object};
 
 fn vectors() -> Vec<(String, f64, String)> {
     let raw = std::fs::read_to_string(concat!(
@@ -84,4 +84,40 @@ fn large_whole_values_no_longer_saturate_to_i64_max() {
     assert_ne!(js_number(1e20), "9223372036854775807");
     assert_ne!(js_number(1e19), "9223372036854775807");
     assert_eq!(js_number(1e19), "10000000000000000000");
+}
+
+/// Expected text is `JSON.stringify(JSON.parse(value))` from node.
+#[test]
+fn integers_a_double_holds_exactly_are_written_as_javascript_does() {
+    for (value, expected) in [
+        (0_i64, "0"),
+        (9_007_199_254_740_991, "9007199254740991"),
+        (-9_007_199_254_740_992, "-9007199254740992"),
+        (9_007_199_254_740_994, "9007199254740994"),
+        (1_000_000_000_000_000_000, "1000000000000000000"),
+        (1 << 60, "1152921504606847000"),
+        (-(1 << 60), "-1152921504606847000"),
+        (1 << 62, "4611686018427388000"),
+        (9_223_372_036_854_774_784, "9223372036854775000"),
+        (i64::MIN, "-9223372036854776000"),
+    ] {
+        let doc = Object::new().set("n", value).into();
+        assert_eq!(to_string(&doc).unwrap(), format!("{{\"n\":{expected}}}"));
+    }
+}
+
+#[test]
+fn integers_a_double_cannot_hold_are_refused() {
+    for value in [
+        9_007_199_254_740_993_i64,
+        -9_007_199_254_740_993,
+        (1 << 60) + 1,
+        i64::MAX,
+        i64::MIN + 1,
+    ] {
+        let doc = Object::new()
+            .set("a", vec![Object::new().set("n", value)])
+            .into();
+        assert_eq!(to_string(&doc), Err(CanonicalError::InexactInteger(value)));
+    }
 }

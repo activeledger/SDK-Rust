@@ -280,6 +280,10 @@ to `Client::with_http`; its settings apply in place of these, so set
 `redirect(reqwest::redirect::Policy::none())` on it too. A reply may be up to
 32 MB; a larger one is `ClientError::ReplyTooLarge`.
 
+Integers must be exactly representable as a JavaScript number, which every
+integer up to 2^53 is. Any other `Value::Integer` is
+`CanonicalError::InexactInteger` before signing; send it as a string.
+
 `expire` sets `$tx.$expire`: nodes refuse the transaction after that time, and
 sending the same signed transaction again is refused with `Transaction Exists`
 rather than run twice. Set it on anything you might retry. `leader(true)` sets
