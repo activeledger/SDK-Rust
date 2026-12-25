@@ -87,6 +87,27 @@ async fn a_supplied_http_client_is_the_one_that_makes_the_request() {
 }
 
 #[tokio::test]
+async fn a_supplied_http_client_also_opens_event_streams() {
+    let (url, server) = serve("200 OK", "text/event-stream", "");
+    let http = reqwest::Client::builder()
+        .user_agent("sdk-test-agent/9")
+        .build()
+        .expect("client");
+
+    let _ = Client::new(url)
+        .with_http(http)
+        .subscribe("/feed")
+        .await
+        .expect("subscribe");
+
+    let request = server.join().expect("server").to_ascii_lowercase();
+    assert!(
+        request.contains("user-agent: sdk-test-agent/9"),
+        "{request}"
+    );
+}
+
+#[tokio::test]
 async fn a_timeout_on_the_supplied_client_surfaces_as_a_timeout_error() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let url = format!("http://{}", listener.local_addr().expect("addr"));
@@ -234,6 +255,11 @@ fn client_errors_display_the_underlying_messages() {
         "an event name needs the contract it belongs to",
         ClientError::EventWithoutContract.to_string()
     );
+
+    assert_eq!(
+        "the reply is larger than 33554432 bytes",
+        ClientError::ReplyTooLarge.to_string()
+    );
 }
 
 #[tokio::test]
@@ -358,6 +384,60 @@ async fn a_reply_may_be_32_mb_and_no_larger() {
         matches!(result, Err(ClientError::ReplyTooLarge)),
         "{result:?}"
     );
+}
+
+/// The settings for submissions do not reach event streams.
+#[tokio::test]
+async fn an_event_stream_follows_a_redirect_by_default() {
+    let (feed, feed_server) = serve("200 OK", "text/event-stream", "data: moved\n\n");
+    let (url, server) = serve_bytes(format!(
+        "HTTP/1.1 307 Moved\r\nLocation: {feed}/feed\r\nConnection: close\r\nContent-Length: 0\r\n\r\n"
+    ));
+
+    let stream = Client::new(url)
+        .subscribe("/feed")
+        .await
+        .expect("subscribe");
+    let events: Vec<_> = stream.collect().await;
+    server.join().expect("server");
+
+    assert_eq!(1, events.len(), "{events:?}");
+    assert_eq!("moved", events[0].as_ref().expect("event").data);
+    feed_server.join().expect("feed server");
+}
+
+#[tokio::test]
+async fn a_submission_reply_cut_off_mid_body_is_an_error() {
+    let (url, server) = serve_bytes(
+        "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 500\r\n\r\n{\"$summary\":{\"errors\":[]}}"
+            .to_owned(),
+    );
+
+    let result = Client::new(url).submit_raw("{}").await;
+    server.join().expect("server");
+
+    assert!(matches!(result, Err(ClientError::Http(_))), "{result:?}");
+}
+
+#[tokio::test]
+async fn a_reply_that_is_not_utf8_is_still_returned() {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+    let url = format!("http://{}", listener.local_addr().expect("addr"));
+    let server = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().expect("accept");
+        read_request(&mut socket);
+        socket
+            .write_all(
+                b"HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\nContent-Length: 3\r\n\r\na\xffb",
+            )
+            .expect("write");
+    });
+
+    let response = Client::new(url).submit_raw("{}").await.expect("submit");
+    server.join().expect("server");
+
+    assert_eq!("a\u{fffd}b", response.raw());
+    assert_eq!(["HTTP status 502"], response.errors().as_slice());
 }
 
 #[test]
