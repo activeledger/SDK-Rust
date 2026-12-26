@@ -188,15 +188,6 @@ fn bytes_are_utf8_of_the_string() {
     assert_eq!(10, canonical::to_bytes(&built).unwrap().len());
 }
 
-/// Large integers survive exactly. An f64-only number type would round
-/// these, and a stream id that comes back subtly different is the kind of
-/// bug that takes a day to find.
-#[test]
-fn large_integers_keep_their_precision() {
-    let built = Object::new().set("big", 9_007_199_254_740_993_i64);
-    assert_eq!(r#"{"big":9007199254740993}"#, stringify(built));
-}
-
 /// JSON.stringify gives carriage return, backspace and form feed their short
 /// escapes rather than the \u form, so signing the long form would mismatch.
 /// Built rather than written as literals, for the reason given above.

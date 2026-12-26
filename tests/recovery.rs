@@ -61,7 +61,7 @@ fn the_wordlist_is_case_sensitive() {
     match recovery::validate(&upper) {
         Err(KeyError::UnknownWord { position, word }) => {
             assert_eq!(1, position);
-            assert_eq!("Abandon", word);
+            assert_eq!("", word);
         }
         other => panic!("expected UnknownWord, got {other:?}"),
     }

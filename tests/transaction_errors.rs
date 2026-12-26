@@ -3,7 +3,7 @@
 use activeledger::canonical::CanonicalError;
 use activeledger::keys::KeyError;
 use activeledger::transaction::TransactionError;
-use activeledger::{KeyPair, KeyType, Object, Signer, Transaction};
+use activeledger::{KeyPair, KeyType, Object, Signer, Transaction, Value};
 
 /// A signer that is not one of this crate's key types, as an HSM would be.
 struct Fixed;
@@ -184,4 +184,43 @@ fn builder_debug_names_the_streams_but_never_the_signers() {
     assert!(shown.contains("out-stream"), "{shown}");
     assert!(shown.contains("label"), "{shown}");
     assert!(!shown.contains(&key.public_key()), "{shown}");
+}
+
+#[test]
+fn an_empty_contract_is_refused() {
+    let result = Transaction::builder()
+        .namespace("n")
+        .contract("")
+        .input("s", &Fixed)
+        .build();
+    assert!(matches!(result, Err(TransactionError::MissingContract)));
+}
+
+#[test]
+fn a_stream_that_is_not_a_string_is_refused() {
+    let builder = || Transaction::builder().namespace("n").contract("c");
+    let payload = |stream: Value| Object::new().set("$stream", stream);
+
+    for stream in [Value::Integer(7), Object::new().into()] {
+        let error = builder()
+            .input_with("a", &Fixed, payload(stream.clone()))
+            .build()
+            .unwrap_err();
+        assert_eq!(error.to_string(), "$stream in $i[\"a\"] must be a string");
+
+        let error = builder()
+            .input("a", &Fixed)
+            .output_with("b", payload(stream))
+            .build()
+            .unwrap_err();
+        assert_eq!(error.to_string(), "$stream in $o[\"b\"] must be a string");
+    }
+
+    for stream in [Value::Null, "id".into()] {
+        builder()
+            .input_with("a", &Fixed, payload(stream.clone()))
+            .output_with("b", payload(stream))
+            .build()
+            .unwrap();
+    }
 }

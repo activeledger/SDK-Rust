@@ -257,15 +257,21 @@ fn a_phrase_with_a_bad_checksum_is_rejected() {
 }
 
 #[test]
-fn a_word_outside_the_wordlist_is_named() {
+fn a_word_outside_the_wordlist_is_reported_by_position() {
     let phrase = "abandon ".repeat(11) + "zzzz";
 
-    match recovery::to_seed(&phrase, "") {
-        Err(KeyError::UnknownWord { position, word }) => {
+    let error = recovery::to_seed(&phrase, "").unwrap_err();
+
+    assert_eq!(
+        error.to_string(),
+        "word 12 is not in the BIP-39 English wordlist"
+    );
+    match error {
+        KeyError::UnknownWord { position, word } => {
             assert_eq!(position, 12);
-            assert_eq!(word, "zzzz");
+            assert_eq!(word, "");
         }
-        other => panic!("expected the word to be named, got {other:?}"),
+        other => panic!("expected UnknownWord, got {other:?}"),
     }
 }
 

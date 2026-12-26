@@ -109,12 +109,6 @@ fn keys_are_escaped_like_strings() {
 }
 
 #[test]
-fn integer_extremes_print_exactly() {
-    assert_eq!("9223372036854775807", stringify(i64::MAX));
-    assert_eq!("-9223372036854775808", stringify(i64::MIN));
-}
-
-#[test]
 fn float_values_use_javascript_formatting_inside_values() {
     assert_eq!("0", stringify(-0.0_f64));
     assert_eq!("1e+21", stringify(1e21_f64));

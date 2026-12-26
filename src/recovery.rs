@@ -83,7 +83,7 @@ pub fn validate(phrase: &str) -> Result<String, KeyError> {
             .position(|candidate| candidate == word)
             .ok_or_else(|| KeyError::UnknownWord {
                 position: position + 1,
-                word: (*word).to_string(),
+                word: String::new(),
             })?;
 
         bits.push_str(&format!("{index:011b}"));

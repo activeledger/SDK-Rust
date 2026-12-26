@@ -22,8 +22,9 @@ use std::fmt::Write as _;
 pub enum Value {
     Null,
     Bool(bool),
-    /// An exact integer. Kept separate from `Number` so that stream ids and
-    /// other large values do not lose precision on the way through an f64.
+    /// An integer. Refused when serialised unless a JavaScript number, which
+    /// is an f64, holds it exactly or prints with the same digits; send any
+    /// other integer as a string.
     Integer(i64),
     Number(f64),
     String(String),
@@ -188,6 +189,13 @@ pub enum CanonicalError {
     /// caller never intended. Refused instead.
     #[error("{0} cannot be signed")]
     NotFinite(&'static str),
+    /// JavaScript has no integer type, so the ledger would store a different
+    /// value.
+    #[error(
+        "{0} cannot be represented exactly as a JavaScript number - the ledger would store a \
+         different value. Send it as a string."
+    )]
+    InexactInteger(i64),
 }
 
 /// Serialises to the exact string the ledger expects.
@@ -208,7 +216,14 @@ fn write_value(out: &mut String, value: &Value) -> Result<(), CanonicalError> {
         Value::Bool(true) => out.push_str("true"),
         Value::Bool(false) => out.push_str("false"),
         Value::Integer(i) => {
-            let _ = write!(out, "{i}");
+            let number = *i as f64;
+            // Through i128 because a cast back to i64 saturates, which would
+            // make i64::MAX look exact.
+            let exact = number as i128 == i128::from(*i);
+            if !exact && js_number(number) != i.to_string() {
+                return Err(CanonicalError::InexactInteger(*i));
+            }
+            write_number(out, number)?;
         }
         Value::Number(f) => write_number(out, *f)?,
         Value::String(s) => write_string(out, s),
@@ -281,10 +296,20 @@ pub fn js_number(value: f64) -> String {
         return format!("-{}", js_number(-value));
     }
 
-    // The SHORTEST decimal that round-trips. Rust's LowerExp already gives it,
-    // so this is a single format rather than the increasing-precision search
-    // the SDKs without that guarantee have to run.
-    let text = format!("{value:e}");
+    // The SHORTEST decimal that round-trips, which Rust's LowerExp gives. When
+    // two of that length are equally close LowerExp takes the upper one and
+    // JavaScript the even one, as formatting to a set number of digits does.
+    // At a power of two that second form may not round-trip, so it is checked.
+    let shortest = format!("{value:e}");
+    let places = shortest
+        .split_once('e')
+        .map_or(0, |(mantissa, _)| mantissa.len().saturating_sub(2));
+    let even = format!("{value:.places$e}");
+    let text = if even.parse() == Ok(value) {
+        even
+    } else {
+        shortest
+    };
     let (mantissa, exponent) = text.split_once('e').unwrap_or((text.as_str(), "0"));
     let exp: i32 = exponent.parse().unwrap_or(0);
 
