@@ -9,7 +9,7 @@ rust-version = "1.88"
 
 description = "Rust SDK for Activeledger, with post-quantum identity support (ML-DSA-65)"
 repository = "https://github.com/activeledger/SDK-Rust"
-homepage = "https://activeledger.io"
+homepage = "https://agilitysciences.com/activeledger"
 readme = "README.md"
 keywords = ["activeledger", "dlt", "blockchain", "distributed", "ledger"]
 categories = ["cryptography", "api-bindings"]
